@@ -99,6 +99,25 @@ def test_campaign_logic_selection_by_late_dev_frozen_before_confirmation(tmp_pat
     assert "H3" in text
 
 
+def test_guard_cap_defaults_to_two_and_is_raised_only_by_the_explicit_variable(monkeypatch):
+    import importlib
+
+    from scripts import gpu_guard
+    monkeypatch.delenv("FLOWDINO_MAX_GPU_PROCESSES", raising=False)
+    assert importlib.reload(gpu_guard).MAX_PROCESSES == 2
+    gpus = {str(i): {"uuid": f"u{i}", "util": 0, "free": 48000} for i in range(4)}
+    mine = [{"uuid": "u0", "pid": 1, "owner": "me"}, {"uuid": "u1", "pid": 2, "owner": "me"}]
+    assert "limit (2)" in gpu_guard.admission_reason("2", gpus, mine, [], "me")
+    monkeypatch.setenv("FLOWDINO_MAX_GPU_PROCESSES", "6")
+    guard = importlib.reload(gpu_guard)
+    assert guard.admission_reason("2", gpus, mine, [], "me") is None
+    blocked = mine + [{"uuid": "u3", "pid": 3, "owner": "gs25049"}]
+    assert "blocked owner" in guard.admission_reason("3", gpus, blocked, [], "me")
+    assert "already has a process" in guard.admission_reason("1", gpus, mine, [], "me")
+    monkeypatch.delenv("FLOWDINO_MAX_GPU_PROCESSES")
+    importlib.reload(gpu_guard)
+
+
 @pytest.mark.parametrize("diffs,fresh,expected", [
     ([0.01, 0.01, -0.001], [0.01, -0.001], "판정불가"),  # a fresh seed is not positive
     ([0.01, 0.01, 0.002], [0.01, 0.002], "성립"),

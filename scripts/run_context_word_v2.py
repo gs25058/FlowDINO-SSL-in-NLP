@@ -29,6 +29,10 @@ ARMS = {"A": "none", "R": "real", "U": "unrelated"}
 SEARCH_SEED, CONFIRM_SEEDS, FINAL_SEEDS = 42, (43, 44), (42, 43, 44)
 ROUNDS = 10
 SAMPLER_SEED = 20261118
+# Amendment 1 (user, urgent): the account's 2-process cap is lifted. Two rounds run as one batch
+# (6 runs at once); TPE uses a constant liar for the pending trial and studies are told in round order.
+BATCH_ROUNDS = 2
+SLOTS = 6
 LATE = (3500, 3750, 3999)
 NEVER = 4000  # sharpening switch at 4000 = never (the run's last loop step is 3999)
 DATA_KEYS = ("sentences_path", "rank_eval_path", "embed_stats_path", "context_manifest_path", "context_heldout_path")
@@ -161,36 +165,42 @@ def search(campaign, manifest, children, base, records):
     for study in ("R", "A"):
         studies[study] = optuna.create_study(
             study_name=f"{campaign.name}_{study}", storage=storage, direction="maximize",
-            sampler=optuna.samplers.TPESampler(seed=SAMPLER_SEED, n_startup_trials=4, multivariate=True))
+            sampler=optuna.samplers.TPESampler(seed=SAMPLER_SEED, n_startup_trials=4, multivariate=True,
+                                               constant_liar=True))
         for point in anchors(base)[study]:
             studies[study].enqueue_trial(point)
     rounds = []
-    for n in range(ROUNDS):
-        stage(campaign, "search", round=n, rounds=ROUNDS)
-        trials = {s: studies[s].ask() for s in ("R", "A")}
-        params = {"R": suggest(trials["R"], True), "A": suggest(trials["A"], False)}
-        jobs = [("R", params["R"]), ("U", params["R"]), ("A", params["A"])]
-        out = {}
+    for first in range(0, ROUNDS, BATCH_ROUNDS):
+        batch = list(range(first, min(first + BATCH_ROUNDS, ROUNDS)))
+        stage(campaign, "search", rounds_in_batch=batch, rounds=ROUNDS)
+        trials, params = {}, {}
+        for n in batch:  # fixed ask order: R_n, A_n, R_n+1, A_n+1
+            trials[n] = {s: studies[s].ask() for s in ("R", "A")}
+            params[n] = {"R": suggest(trials[n]["R"], True), "A": suggest(trials[n]["A"], False)}
+        jobs = [(n, arm, params[n]["A" if arm == "A" else "R"]) for n in batch for arm in ("R", "U", "A")]
+        out = {n: {} for n in batch}
         try:
             parallel_jobs(jobs, manifest["gpus"], children,
-                          lambda gpu, job: train(campaign, manifest, children, gpu, base, job[1], job[0], f"r{n}",
-                                                 SEARCH_SEED),
-                          lambda job, r: out.update({job[0]: r}))
+                          lambda gpu, job: train(campaign, manifest, children, gpu, base, job[2], job[1],
+                                                 f"r{job[0]}", SEARCH_SEED),
+                          lambda job, r: out[job[0]].update({job[1]: r}))
         except BaseException:
-            for s in ("R", "A"):
-                studies[s].tell(trials[s], state=TrialState.FAIL)
+            for n in batch:
+                for s in ("R", "A"):
+                    studies[s].tell(trials[n][s], state=TrialState.FAIL)
             raise
-        if n == 0:  # same configuration as v1 trial 0 until the sharpening switch at step 1000
-            for arm in ARMS:
-                port_check(campaign, manifest, out[arm], f"trial0_{arm}_s42", 1000)
-        if n == 1:  # A anchor 2 is v1 trial 0's A exactly, for the whole run
-            port_check(campaign, manifest, out["A"], "trial0_A_s42", 4000)
-        records.extend(out.values())
-        audit(campaign, records)
-        studies["R"].tell(trials["R"], out["R"]["late"])
-        studies["A"].tell(trials["A"], out["A"]["late"])
-        rounds.append({"round": n, "params": params, "runs": out})
-        write_json(campaign / "search.json", rounds)
+        for n in batch:
+            if n == 0:  # same configuration as v1 trial 0 until the sharpening switch at step 1000
+                for arm in ARMS:
+                    port_check(campaign, manifest, out[n][arm], f"trial0_{arm}_s42", 1000)
+            if n == 1:  # A anchor 2 is v1 trial 0's A exactly, for the whole run
+                port_check(campaign, manifest, out[n]["A"], "trial0_A_s42", 4000)
+            records.extend(out[n].values())
+            audit(campaign, records)
+            studies["R"].tell(trials[n]["R"], out[n]["R"]["late"])
+            studies["A"].tell(trials[n]["A"], out[n]["A"]["late"])
+            rounds.append({"round": n, "params": params[n], "runs": out[n]})
+            write_json(campaign / "search.json", rounds)
     return rounds
 
 
@@ -319,7 +329,8 @@ def render(campaign):
 def run(campaign, manifest):
     verify_source(campaign, manifest)
     base = yaml.safe_load((campaign / "source/configs/context_word_v2/base.yaml").read_text())
-    env = dict(os.environ, PYTHONPATH=str(campaign / "source"), PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, PYTHONPATH=str(campaign / "source"), PYTHONDONTWRITEBYTECODE="1",
+               FLOWDINO_MAX_GPU_PROCESSES=str(len(manifest["gpus"])))
     children = Children(campaign, env)
     stopped = False
 
@@ -363,7 +374,7 @@ def main():
         run(campaign, read_json(campaign / "source_manifest.json"))
         return
     data_root = (ROOT / "data").resolve().parent
-    manifest = prepare(campaign, ROOT, ["auto", "auto"], ROOT / "docs/experiments/context_word_v2/report.md",
+    manifest = prepare(campaign, ROOT, ["auto"] * SLOTS, ROOT / "docs/experiments/context_word_v2/report.md",
                        experiment_dir="context_word_v2")
     manifest.update(protocol="context_word_v2", data_root=str(data_root), launch_argv=sys.argv,
                     base_sha256=hashlib.sha256((ROOT / "configs/context_word_v2/base.yaml").read_bytes()).hexdigest())

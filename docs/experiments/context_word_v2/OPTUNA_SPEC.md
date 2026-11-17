@@ -75,6 +75,16 @@ anchor: R-study (α 0.25, switch 1000), (α 0.10, switch 1000). A-study (switch 
 - best checkpoint 결과, 선택된 sharpening switch와 α, v1과의 차이를 함께 보고한다.
   3 seed로 통계적 유의성을 주장하지 않는다. C0 t13(STS7 67.10)은 학습 데이터(wiki1m)가 달라 짝 비교 대상이 아니다.
 
+## 개정 1 (2026-11-17 19:40, 사용자 요청: 긴급, 계정 GPU 2개 제한 해제)
+
+- 첫 campaign `context_word_v2_20261117`은 smoke 3개 통과 뒤 라운드 0이 step 약 640일 때 중단했다. 완료된 탐색 run은 없고 결과도 보지 않았다.
+- 새 campaign `context_word_v2_20261117b`는 2라운드를 한 묶음으로 동시에 6 run 돌린다. 묶음 안에서는 R_n, A_n, R_n+1, A_n+1 순서로 ask하고,
+  TPE는 constant liar로 진행 중 trial을 반영한다. tell은 묶음이 끝난 뒤 라운드 순서대로 하므로 GPU 완료 순서는 결과를 바꾸지 않는다.
+  탐색 공간·예산(10라운드)·anchor·목적함수·선택·판정 규칙은 바꾸지 않는다. 다만 v2 원안의 순차 TPE와 제안 순서가 다를 수 있다.
+- `scripts/gpu_guard.py`의 계정 상한은 `FLOWDINO_MAX_GPU_PROCESSES`(기본 2)로 바꿀 수 있다. 이 campaign은 6이다.
+  gs25009/gs25049 점유 GPU 제외, GPU당 한 프로세스, free memory ≥ 35 GB와 utilization < 30% 조건은 그대로다.
+- 확인 6 run과 STS7 평가 18개도 최대 6개씩 동시에 돌린다.
+
 ## 예산과 실행
 
 smoke 3(60 step) + 탐색 30 + 확인 6 = 39 학습, STS7 18 eval. run당 13–16분, GPU 최대 2개로 약 6–7시간.
