@@ -1,4 +1,10 @@
-# 현재 요청: 어휘 prototype DINO (mean pooling 고정)
+# 현재 요청: 문맥 단어 분포 예측 v2
+
+[context_word_v2 명세](docs/experiments/context_word_v2/OPTUNA_SPEC.md)를 따른다. A(문맥 없음)/R(실제 문맥)/U(다른 문서) 3조건,
+target은 확률 혼합 `(1−α)p_B+αp_context`. 목적함수는 후반 dev, 주 판정은 STS7 last. sharpening off 시점을 탐색하고,
+A는 독립 study, U는 R과 같은 설정의 짝 대조군이다. v1(context_word_20261117)은 설계 수정으로 중단했다.
+
+# 직전 요청: 어휘 prototype DINO (mean pooling 고정)
 
 [vocab_proto 명세](docs/experiments/vocab_proto/OPTUNA_SPEC.md)를 따른다. C0=t13 재사용, C1 사전학습 MLM head(학습),
 C2 동결, C3 단어 임베딩 k-means 8192. 조건 차이는 `model.head.head_type/head_freeze`와 조건별 독립 Optuna(40 trial)다.

@@ -151,6 +151,7 @@ class EncodedViews:
     student_embeddings: tuple[torch.Tensor, ...]
     student_logits: list[torch.Tensor]
     student_bottlenecks: tuple[torch.Tensor, ...]
+    context_logits: torch.Tensor | None = None
 
 
 class Trainer:
@@ -200,6 +201,11 @@ class Trainer:
             weak_view=cfg["augment"].get("weak_view"),
         )
         self.context_views = None
+        self.context_word = None
+        if cfg.get("context_target") is not None:
+            from src.context_word import ContextWordTarget
+            self.context_word = ContextWordTarget(cfg, self.tokenizer, device, root)
+            self.sentences = self.context_word.rows
         if cfg.get("context", {}).get("enabled", False):
             from src.context import ContextViews
             from src.context_data import validate_row
@@ -242,6 +248,10 @@ class Trainer:
 
     def forward_views(self, sentences, step) -> EncodedViews:
         """No optimizer, center, covariance, or teacher EMA updates here."""
+        context_rows = None
+        if getattr(self, "context_word", None) is not None:
+            context_rows = sentences
+            sentences = [row["B"] for row in context_rows]
         if getattr(self, "context_views", None) is not None:
             target, embeddings, logits, bottlenecks, info = self.context_views.forward(
                 self.student, self.teacher, sentences, step)
@@ -279,6 +289,9 @@ class Trainer:
                 "students": [fingerprint(view) for view in views.student_embeds],
             }, indent=2) + "\n")
         teacher = self.teacher(inputs_embeds=teacher_embeds, attention_mask=mask)
+        context_logits = None
+        if context_rows is not None:
+            context_logits = self.context_word.logits(self.teacher, context_rows)
         count = len(views.student_embeds)
         student = self.student(
             inputs_embeds=torch.cat(views.student_embeds, dim=0),
@@ -289,6 +302,7 @@ class Trainer:
             student.embedding.chunk(count, dim=0),
             list(student.logits.chunk(count, dim=0)),
             student.bottleneck.chunk(count, dim=0),
+            context_logits,
         )
 
     def training_step(self, sentences, step) -> TrainingStep:
@@ -313,6 +327,8 @@ class Trainer:
             temperature,
             teacher_bottleneck=views.teacher.bottleneck,
             student_bottlenecks=views.student_bottlenecks,
+            context_logits=views.context_logits,
+            context_alpha=self.cfg.get("context_target", {}).get("alpha", 0.0),
         )
         vocab = None
         if diag is not None:
@@ -476,6 +492,8 @@ class Trainer:
                 "model_cfg": self.cfg["model"],
                 "train_cfg": self.cfg["train"],
                 "loss_cfg": self.cfg["loss"],
+                "context_target_cfg": self.cfg.get("context_target"),
+                "data_cfg": self.cfg.get("data"),
                 "cov_iso_state_dict": self.objective.covariance.state_dict(),
                 "dino_state_dict": self.objective.dino.state_dict(),
                 **(

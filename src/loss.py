@@ -28,8 +28,27 @@ class DINOLoss(nn.Module):
         student_temp,
         update_center=True,
         view_weights=None,
+        context_logits=None,
+        context_alpha=0.0,
     ):
         p_t = F.softmax((teacher_logits.detach() - self.center) / teacher_temp, dim=-1)
+        context_diagnostics = {}
+        center_logits = teacher_logits.detach()
+        if not math.isfinite(context_alpha) or not 0 <= context_alpha <= 1:
+            raise ValueError("context_alpha must be in [0, 1]")
+        if context_alpha > 0:
+            if context_logits is None or context_logits.shape != teacher_logits.shape:
+                raise ValueError("context target must match solo teacher logits")
+            p_context = F.softmax((context_logits.detach() - self.center) / teacher_temp, dim=-1)
+            log_context = F.log_softmax((context_logits.detach() - self.center) / teacher_temp, dim=-1)
+            log_solo = F.log_softmax((teacher_logits.detach() - self.center) / teacher_temp, dim=-1)
+            context_diagnostics = {
+                "context_KL_to_solo": (p_context * (log_context - log_solo)).sum(-1).mean(),
+                "context_H": -(p_context * log_context).sum(-1).mean(),
+                "solo_H": -(p_t * log_solo).sum(-1).mean(),
+            }
+            p_t = (1 - context_alpha) * p_t + context_alpha * p_context
+            center_logits = (1 - context_alpha) * center_logits + context_alpha * context_logits.detach()
         h_pt = -(p_t * torch.log(p_t.clamp_min(1e-12))).sum(dim=-1).mean()
         p_bar = p_t.mean(dim=0)
         h_p_bar = -(p_bar * torch.log(p_bar.clamp_min(1e-12))).sum()
@@ -47,12 +66,13 @@ class DINOLoss(nn.Module):
         if update_center:
             with torch.no_grad():
                 self.center.mul_(self.center_momentum).add_(
-                    teacher_logits.mean(dim=0), alpha=1 - self.center_momentum
+                    center_logits.mean(dim=0), alpha=1 - self.center_momentum
                 )
         diagnostics = {
             "H_pt": h_pt.detach(),
             "KL_pt_ps": loss.detach() - h_pt.detach(),
             "H_p_bar_t": h_p_bar.detach(),
+            **{k: v.detach() for k, v in context_diagnostics.items()},
         }
         if view_weights is not None:
             diagnostics.update({f"L_DINO_view_{i+1}": value.detach() for i, value in enumerate(ce)})
@@ -214,6 +234,8 @@ class DINOObjective(nn.Module):
         *,
         teacher_bottleneck=None,
         student_bottlenecks=None,
+        context_logits=None,
+        context_alpha=0.0,
     ) -> LossTerms:
         regularized = (
             student_bottlenecks if self.covariance_space == "bottleneck" else student_embeddings
@@ -225,6 +247,7 @@ class DINOObjective(nn.Module):
         terms = [self.covariance(z) for z in regularized]
         dino, diagnostics = self.dino(
             teacher_logits, student_logits, teacher_temp, self.student_temp,
+            context_logits=context_logits, context_alpha=context_alpha,
             **({"view_weights": self.view_weights} if self.view_weights is not None else {})
         )
         mean = torch.stack([t.mean for t in terms]).mean()

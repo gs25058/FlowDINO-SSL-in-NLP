@@ -1,0 +1,90 @@
+model:
+  backbone: bert-base-uncased
+  pooling: mean
+  head:
+    bottleneck_dim: 768
+    logit_dim: 30522
+    head_type: vocab
+    head_freeze: true
+train:
+  batch_size: 32
+  max_steps: 4000
+  optimizer: adamw
+  lr: 0.00010378226424848394
+  weight_decay: 0.2057997834097469
+  scheduler: warmup_cosine
+  warmup_frac: 0.09952762218604543
+  teacher_momentum: 0.997
+  momentum_start: 0.997
+  momentum_end: 0.9990454741260414
+  head_lr: 0.00010378226424848394
+  exclude_ln_bias_wd: true
+  grad_clip: 5.601392902955758
+  momentum_ramp_frac: 0.5262524011719545
+  momentum_shape: cosine
+  data_order: epoch
+  batch_views: true
+  tf32: true
+  record_components: true
+  record_provenance: true
+  component_grad_steps:
+  - 0
+  - 56
+  - 250
+  - 1000
+  - 2000
+  - 3000
+  - 3999
+  record_batch_order: true
+  record_first_views: true
+  teacher_input: ema
+data:
+  sentences_path: data/context_wikipedia_v2/train.jsonl
+  rank_eval_path: data/context_wikipedia_v2/rank_eval_sentences.jsonl
+  embed_stats_path: data/embed_stats_bert_base_uncased.pt
+  max_tokens: 128
+  context_manifest_path: data/context_wikipedia_v2/manifest.json
+  context_heldout_path: data/context_wikipedia_v2/heldout.jsonl
+eval:
+  every_steps: 250
+  log_every_steps: 10
+  batch_kl_pairs: 256
+  save_best: true
+logging:
+  backend: wandb
+  wandb_mode: disabled
+run_name: cwv2_base_s42
+seed: 42
+augment:
+  kind: flow_noise
+  mode: anchor
+  num_student_views: 3
+  t_lo: 0.22708073070888263
+  t_start: 0.6765161342755512
+  t_max: 0.7006896589181697
+  warmup_frac: 0.04348543778914679
+  delta_t: 0.1
+  time_embed: false
+  token_latent_views: 0
+loss:
+  warmup_teacher_temp: 0.6901838519561118
+  teacher_temp: 0.6998280895258748
+  teacher_temp_warmup_frac: 0.2114312138768457
+  student_temp: 1.096583808433597
+  center_momentum: 0.934538669877148
+  velocity_head: false
+  velocity_lambda: 0.05
+  cov_iso_lambda: 5.874093568592943
+  cov_ema_momentum: 0.9649981073356831
+  cov_iso_start_step: 56
+  teacher_temp_shape: cosine
+  ibot_lambda: 0.0
+  token_latent_lambda: 0.0
+  cov_iso_mean_lambda: 3.398904870312112
+  cov_iso_cov_lambda: 1.828605582435378
+collapse_guard:
+  enabled: false
+experiment:
+  protocol: context_word_v2
+  base: vocab_proto C2 trial 3 + teacher_input ema + context_wikipedia_v2 (= context_word
+    v1 base)

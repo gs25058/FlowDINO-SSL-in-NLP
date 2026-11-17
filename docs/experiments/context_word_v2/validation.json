@@ -1,0 +1,10 @@
+{
+  "tests": "153 passed (CPU): all previous suites, ported context-word numerics, intervention hooks, v2 runner logic",
+  "port": {
+    "context_word": "src/context_word.py, src/loss.py and src/train.py context hunks copied unchanged from the v1 snapshot",
+    "merge_check": "train.py differs from 632200c only by the context hunks and from the v1 snapshot only by the intervention hooks",
+    "loss_alpha_zero": "bit-identical to the frozen vocab_proto C2 loss, gradients included (test_context_word)",
+    "runtime_check": "round 0 must equal v1 trial 0 before step 1000; round 1 A must equal v1 trial 0 A for the whole run"
+  },
+  "dropped": "the v1 runner test (scripts/run_context_word.py is not part of this branch; replaced by tests/test_context_word_v2.py)"
+}

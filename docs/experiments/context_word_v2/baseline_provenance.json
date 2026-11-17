@@ -1,0 +1,13 @@
+{
+  "base": "context_word v1 base.yaml (vocab_proto C2 trial 3 + teacher_input ema + context_wikipedia_v2)",
+  "v1_campaign": "results/experiments/context_word_20261117",
+  "v1_base_sha256": "769b7f7713e5e88b896a5f5912afdea82c9602ee62de086d743dac12adf93d21",
+  "v1_spec_sha256": "9e4330b14b97792def596fa6da78d6d932881f9787b45f46435b97eab721c2ed",
+  "v1_status": "stopped at search round 8 of 10 on user request (re-run with the intended design); outputs preserved",
+  "v1_port_reference_runs": ["context_word_20261117_trial0_R_s42", "context_word_20261117_trial0_U_s42",
+                             "context_word_20261117_trial0_A_s42"],
+  "late_drop_campaign": "results/experiments/late_drop_20261117",
+  "late_drop_verdicts": {"sharpen_off": "cause", "teacher_freeze": "cause", "center_freeze": "not a cause",
+                         "iso_off": "not a cause", "noise": "not a cause"},
+  "reference_not_paired": {"C0_t13_sts7_best_raw": 0.67097, "note": "trained on wiki1m, not context_wikipedia_v2"}
+}
