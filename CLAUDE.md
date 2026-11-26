@@ -42,7 +42,7 @@ teacher 입력은 teacher 자체 EMA word lookup으로 생성하며 student만 �
 - RNG 순서도 실험 동작이다. batch-KL의 평가 빈도와 난수 샘플링을 임의로 변경하지 않는다.
 - 현재 비교의 loss·gradient·스케줄·데이터 순서·정밀도·선택 규칙을 구조 정리와 함께 변경하지 않는다.
 - 변경 전후의 작은 수치 검증을 먼저 확보하고 유지한 기능의 테스트를 통과시킨다.
-- [GPU_POLICY.md](GPU_POLICY.md)를 따른다. 계정 전체 학습·평가 프로세스 최대 2개,
+- [GPU_POLICY.md](GPU_POLICY.md)를 따른다. 계정 전체 학습·평가 프로세스 최대 2개(유휴 GPU ≥4개면 초과 허용),
   gs25009/gs25049 점유 GPU 제외, 실행 직전 공통 admission 검사.
 - Python은 `uv run`으로 시작하고 자식은 `sys.executable`을 사용한다. sudo와 시스템 설치는 하지 않는다.
 - `source scripts/env.sh`로 기존 환경과 scratch 캐시를 재사용한다. 활성 실험의 가상환경을

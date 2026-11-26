@@ -32,6 +32,18 @@ def test_pending_starts_count_without_double_counting_running_jobs(gpus):
     assert admission_reason("1", gpus, [], reservations[:1], "me") is not None
 
 
+def test_limit_relaxes_only_while_four_gpus_stay_idle():
+    gpus = {str(i): {"uuid": f"GPU-{i}", "util": 0, "free": 48000} for i in range(7)}
+    processes = [{"uuid": f"GPU-{i}", "pid": i + 10, "owner": "me"} for i in (1, 2)]
+    assert admission_reason("0", gpus, processes, [], "me") is None  # 5 idle
+    processes.append({"uuid": "GPU-3", "pid": 13, "owner": "other"})
+    assert admission_reason("0", gpus, processes, [{"uuid": "GPU-4"}], "me") is not None  # 3 idle
+    gpus["5"]["util"] = 50  # busy by utilization, not idle
+    assert "limit" in admission_reason("0", gpus, processes, [], "me")  # 3 idle
+    blocked = [{"uuid": "GPU-0", "pid": 9, "owner": "gs25049"}]
+    assert admission_reason("0", gpus, processes[:2] + blocked, [], "me") is not None
+
+
 def test_memory_and_utilization_are_both_required(gpus):
     gpus["0"]["free"] = 34000
     assert admission_reason("0", gpus, [], [], "me") is not None
