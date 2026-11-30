@@ -8,17 +8,124 @@ from torch import nn
 from torch.nn import functional as F
 
 
+class TeacherEntropyController(nn.Module):
+    """Adjust the teacher temperature so the per-sentence target entropy tracks a goal.
+
+    log τ ← clamp(log τ + lr·(H* − H_ema)), H normalized by ln K_eff (allowed prototypes).
+    Too sharp (H_ema < H*) raises τ; too soft lowers it. This is the per-sentence entropy
+    only; the batch-marginal spread stays with centering. The value used at step s comes
+    from updates through step s−1, like the center. No RNG is consumed.
+    """
+
+    def __init__(self, target, lr, ema, initial_temp, min_temp, max_temp):
+        super().__init__()
+        if not 0.0 < target < 1.0:
+            raise ValueError("teacher_entropy_target is H*/ln K and must be in (0, 1)")
+        if not (lr > 0 and 0.0 <= ema < 1.0 and 0.0 < min_temp <= initial_temp <= max_temp):
+            raise ValueError("invalid teacher entropy controller settings")
+        self.target, self.lr, self.ema = float(target), float(lr), float(ema)
+        self.log_min, self.log_max = math.log(min_temp), math.log(max_temp)
+        self.register_buffer("log_temp", torch.tensor(math.log(initial_temp), dtype=torch.float64))
+        self.register_buffer("entropy_ema", torch.tensor(float("nan"), dtype=torch.float64))
+
+    @property
+    def temperature(self):
+        return math.exp(self.log_temp.item())
+
+    @torch.no_grad()
+    def update(self, normalized_entropy):
+        h = torch.as_tensor(normalized_entropy, dtype=torch.float64, device=self.log_temp.device)
+        if torch.isnan(self.entropy_ema):
+            self.entropy_ema.copy_(h)
+        else:
+            self.entropy_ema.mul_(self.ema).add_(h, alpha=1 - self.ema)
+        self.log_temp.add_(self.lr * (self.target - self.entropy_ema)).clamp_(self.log_min, self.log_max)
+
+
+@torch.no_grad()
+def sinkhorn_targets(scores, iterations):
+    """Sinkhorn-Knopp (DINOv2/SwAV): rows are sentences, columns allowed prototypes.
+
+    Alternately give every prototype equal total mass and every row unit mass;
+    returns row-stochastic targets. ``scores`` are logits already divided by τ.
+    Log-domain, so sharp word logits never underflow a prototype column to zero.
+    """
+    n, k = scores.shape
+    log_q = scores.double() - torch.logsumexp(scores.double().flatten(), dim=0)
+    for _ in range(iterations):
+        log_q = log_q - torch.logsumexp(log_q, dim=0, keepdim=True) - math.log(k)
+        log_q = log_q - torch.logsumexp(log_q, dim=1, keepdim=True) - math.log(n)
+    return torch.exp(log_q + math.log(n)).to(scores.dtype)
+
+
 class DINOLoss(nn.Module):
     """CE(softmax((teacher−center)/τt), softmax(student/τs)), averaged over views.
 
     Targets use the previous center. Update it once, after forming the targets;
     neither the teacher nor the stored center receives gradients.
+
+    Optional target shaping (all off unless configured; off is bit-identical):
+    - ``set_target_mask``: prototypes outside the mask get zero target probability.
+    - ``entropy_controller``: the teacher temperature follows a target entropy.
+    - ``sinkhorn``: Sinkhorn-Knopp targets over [queue; batch] replace centering.
     """
 
-    def __init__(self, logit_dim, center_momentum):
+    def __init__(self, logit_dim, center_momentum, entropy_controller=None,
+                 sinkhorn_iterations=0, sinkhorn_queue=0):
         super().__init__()
         self.center_momentum = center_momentum
         self.register_buffer("center", torch.zeros(logit_dim))
+        # A None buffer is absent from state_dict until a mask is set.
+        self.register_buffer("target_mask", None)
+        self.entropy_controller = entropy_controller
+        self.sinkhorn_iterations = int(sinkhorn_iterations)
+        if self.sinkhorn_iterations < 0 or sinkhorn_queue < 0:
+            raise ValueError("Sinkhorn iterations and queue size must be nonnegative")
+        if self.sinkhorn_iterations:
+            # Stale teacher logits, not checkpointed (size × K floats).
+            self.register_buffer("queue", torch.zeros(int(sinkhorn_queue), logit_dim), persistent=False)
+            self.queue_filled = 0
+
+    @property
+    def k_eff(self):
+        return int(self.target_mask.sum()) if self.target_mask is not None else self.center.numel()
+
+    def set_target_mask(self, allowed):
+        allowed = torch.as_tensor(allowed, dtype=torch.bool, device=self.center.device)
+        if allowed.shape != self.center.shape or not allowed.any():
+            raise ValueError("target mask must cover every prototype and allow at least one")
+        self.target_mask = allowed
+
+    @property
+    def sinkhorn_ready(self):
+        # With few rows the equal-mass constraint spreads every sentence over K/N prototypes,
+        # so centered targets are used until the queue is full.
+        return bool(self.sinkhorn_iterations) and self.queue_filled >= self.queue.shape[0]
+
+    @torch.no_grad()
+    def _targets(self, teacher_logits, teacher_temp):
+        if not self.sinkhorn_ready:
+            scores = (teacher_logits - self.center) / teacher_temp
+            if self.target_mask is not None:
+                scores = scores.masked_fill(~self.target_mask, float("-inf"))
+            return F.softmax(scores, dim=-1)
+        columns = self.target_mask if self.target_mask is not None else torch.ones_like(self.center, dtype=torch.bool)
+        # The newest rows sit at the end of the FIFO queue.
+        stale = self.queue[self.queue.shape[0] - self.queue_filled:]
+        stacked = torch.cat([stale, teacher_logits], dim=0)
+        q = sinkhorn_targets(stacked[:, columns] / teacher_temp, self.sinkhorn_iterations)[-len(teacher_logits):]
+        p_t = torch.zeros_like(teacher_logits)
+        p_t[:, columns] = q
+        return p_t
+
+    @torch.no_grad()
+    def _push(self, teacher_logits):
+        size = self.queue.shape[0]
+        if size == 0:
+            return
+        rows = teacher_logits[-size:]
+        self.queue.copy_(torch.cat([self.queue[len(rows):], rows], dim=0))
+        self.queue_filled = min(size, self.queue_filled + len(rows))
 
     def forward(
         self,
@@ -29,7 +136,12 @@ class DINOLoss(nn.Module):
         update_center=True,
         view_weights=None,
     ):
-        p_t = F.softmax((teacher_logits.detach() - self.center) / teacher_temp, dim=-1)
+        used_sinkhorn = self.sinkhorn_ready  # before this step pushes into the queue
+        if (self.target_mask is None and self.entropy_controller is None
+                and not self.sinkhorn_iterations):
+            p_t = F.softmax((teacher_logits.detach() - self.center) / teacher_temp, dim=-1)
+        else:
+            p_t = self._targets(teacher_logits.detach(), teacher_temp)
         h_pt = -(p_t * torch.log(p_t.clamp_min(1e-12))).sum(dim=-1).mean()
         p_bar = p_t.mean(dim=0)
         h_p_bar = -(p_bar * torch.log(p_bar.clamp_min(1e-12))).sum()
@@ -49,11 +161,22 @@ class DINOLoss(nn.Module):
                 self.center.mul_(self.center_momentum).add_(
                     teacher_logits.mean(dim=0), alpha=1 - self.center_momentum
                 )
+                # Shaping state advances with the center: once per step, after the targets.
+                if self.sinkhorn_iterations:
+                    self._push(teacher_logits.detach())
+                if self.entropy_controller is not None:
+                    self.entropy_controller.update(h_pt / math.log(self.k_eff))
         diagnostics = {
             "H_pt": h_pt.detach(),
             "KL_pt_ps": loss.detach() - h_pt.detach(),
             "H_p_bar_t": h_p_bar.detach(),
         }
+        if self.target_mask is not None or self.entropy_controller is not None or self.sinkhorn_iterations:
+            diagnostics["H_pt_norm_eff"] = h_pt.detach() / math.log(self.k_eff)
+        if self.entropy_controller is not None:
+            diagnostics["teacher_entropy_ema_norm"] = self.entropy_controller.entropy_ema.float()
+        if self.sinkhorn_iterations:
+            diagnostics["sinkhorn_active"] = torch.tensor(float(used_sinkhorn))
         if view_weights is not None:
             diagnostics.update({f"L_DINO_view_{i+1}": value.detach() for i, value in enumerate(ce)})
         return loss, diagnostics
@@ -166,7 +289,23 @@ class DINOObjective(nn.Module):
 
     def __init__(self, cfg, embed_dim, logit_dim, bottleneck_dim=None):
         super().__init__()
-        self.dino = DINOLoss(logit_dim, cfg["center_momentum"])
+        controller = None
+        if "teacher_entropy_target" in cfg:
+            # The controller owns τ_t: it replaces the warmup ramp and any late schedule.
+            if "teacher_temp_late_ratio" in cfg or cfg.get("sinkhorn_iterations", 0):
+                raise ValueError("teacher_entropy_target excludes the late temperature schedule and Sinkhorn")
+            controller = TeacherEntropyController(
+                cfg["teacher_entropy_target"],
+                cfg.get("teacher_entropy_lr", 0.05),
+                cfg.get("teacher_entropy_ema", 0.9),
+                cfg.get("teacher_entropy_initial_temp", cfg["warmup_teacher_temp"]),
+                cfg.get("teacher_temp_min", 0.01),
+                cfg.get("teacher_temp_max", 10.0),
+            )
+        self.dino = DINOLoss(
+            logit_dim, cfg["center_momentum"], controller,
+            cfg.get("sinkhorn_iterations", 0), cfg.get("sinkhorn_queue", 0),
+        )
         self.covariance_space = cfg.get("cov_iso_space", "embedding")
         if self.covariance_space not in ("embedding", "bottleneck"):
             raise ValueError("cov_iso_space must be embedding or bottleneck")

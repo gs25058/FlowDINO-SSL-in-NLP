@@ -57,6 +57,46 @@ def space(condition):
     return {**COMMON, "loss.student_temp": STUDENT_TEMP[condition], **TEMPERATURE, **HEAD[condition]}
 
 
+# Fixed English stopword list (NLTK's 179-word list), kept in code so the mask needs no download.
+STOPWORDS = frozenset("""
+i me my myself we our ours ourselves you you're you've you'll you'd your yours yourself yourselves he him his
+himself she she's her hers herself it it's its itself they them their theirs themselves what which who whom this
+that that'll these those am is are was were be been being have has had having do does did doing a an the and but
+if or because as until while of at by for with about against between into through during before after above below
+to from up down in out on off over under again further then once here there when where why how all any both each
+few more most other some such no nor not only own same so than too very s t can will just don don't should
+should've now d ll m o re ve y ain aren aren't couldn couldn't didn didn't doesn doesn't hadn hadn't hasn hasn't
+haven haven't isn isn't ma mightn mightn't mustn mustn't needn needn't shan shan't shouldn shouldn't wasn wasn't
+weren weren't won won't wouldn wouldn't
+""".split())
+MASK_CATEGORIES = ("special", "subword", "punct", "stopword")
+
+
+def prototype_mask(tokenizer, categories):
+    """Allowed word prototypes (True) after removing the named token categories.
+
+    special: tokenizer special tokens and [unused*]; subword: "##" pieces;
+    punct: tokens with no letter or digit; stopword: STOPWORDS.
+    """
+    unknown = set(categories) - set(MASK_CATEGORIES)
+    if unknown or not categories:
+        raise ValueError(f"mask categories must be a nonempty subset of {MASK_CATEGORIES}: {sorted(unknown)}")
+    vocab = tokenizer.convert_ids_to_tokens(list(range(len(tokenizer))))
+    special = set(tokenizer.all_special_tokens)
+    tests = {
+        "special": lambda w: w in special or (w.startswith("[unused") and w.endswith("]")),
+        "subword": lambda w: w.startswith("##"),
+        "punct": lambda w: not any(ch.isalnum() for ch in w),
+        "stopword": lambda w: w in STOPWORDS,
+    }
+    removed = {c: [i for i, w in enumerate(vocab) if tests[c](w)] for c in categories}
+    allowed = torch.ones(len(vocab), dtype=torch.bool)
+    for ids in removed.values():
+        allowed[ids] = False
+    counts = {c: len(ids) for c, ids in removed.items()}
+    return allowed, {"removed_by_category": counts, "allowed": int(allowed.sum()), "total": len(vocab)}
+
+
 def configure(base, condition, params, kmeans_path=None):
     """Bounds-checked config for one condition; head keys come only from CONDITIONS."""
     declared = space(condition)
@@ -163,6 +203,8 @@ class VocabDiagnostics:
         loss_cfg = self.trainer.cfg["loss"]
         centered = v["teacher_logits"] - v["center"]
         out = {
+            # Normalized by ln K over all prototypes (comparable to earlier runs); the
+            # masked/controlled variant also logs H_pt_norm_eff over allowed prototypes.
             "H_pt_norm": result.losses.diagnostics["H_pt"].item() / math.log(self.k),
             "teacher_pair_KL": pair_kl(centered, result.teacher_temp).item(),
             "copy_rate_teacher": sum(copy_rate(centered, tokens)) / len(tokens),

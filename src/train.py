@@ -232,6 +232,16 @@ class Trainer:
             model["head"]["logit_dim"] or model["head"]["bottleneck_dim"],
             model["head"]["bottleneck_dim"],
         ).to(device)
+        if loss.get("teacher_prototype_mask"):
+            if model["head"].get("head_type") != "vocab":
+                raise ValueError("teacher_prototype_mask needs the word (vocab) head")
+            from src.vocab_proto import prototype_mask
+            allowed, info = prototype_mask(self.tokenizer, loss["teacher_prototype_mask"])
+            self.objective.dino.set_target_mask(allowed)
+            (self.run_dir / "prototype_mask.json").write_text(json.dumps(info, indent=2) + "\n")
+            logger.info(f"teacher prototype mask: {info}")
+        if self.objective.dino.entropy_controller is not None and "intervention" in cfg:
+            raise ValueError("the teacher entropy controller cannot be combined with interventions")
         groups = build_param_groups(
             self.student, train["lr"], train["head_lr"], train["weight_decay"]
         )
@@ -311,12 +321,13 @@ class Trainer:
         # Targets use the previous center; keep it for the copy-rate diagnostic.
         previous_center = self.objective.dino.center.clone() if diag is not None else None
         loss_cfg = self.cfg["loss"]
+        controller = self.objective.dino.entropy_controller
         temperature = cosine_ramp(
             step,
             loss_cfg["warmup_teacher_temp"],
             loss_cfg["teacher_temp"],
             self.temp_steps,
-        )
+        ) if controller is None else controller.temperature
         if "teacher_temp_late_ratio" in loss_cfg:
             temperature = late_teacher_temp(step, temperature, loss_cfg, self.cfg["train"]["max_steps"])
         if getattr(self, "intervention", None) is not None:
