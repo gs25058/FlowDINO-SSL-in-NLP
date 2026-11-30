@@ -1,0 +1,18 @@
+{
+  "C1": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C1_t30_s101.yaml",
+    "config_sha256": "75faf5959366bd2316f789b30bfaa4626f9768d9c6084bec620c612920a6a0c8",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C1_t30_s101",
+    "late_dev": 0.7828754169269079,
+    "best_dev": 0.7830951987799989,
+    "sts7_last": 0.6876557201028256
+  },
+  "C2": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C2_t35_s101.yaml",
+    "config_sha256": "c66ca2d8c2c0126033719b8f988d4d90a0f4134beb34ec5a328e242f2becdfa2",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C2_t35_s101",
+    "late_dev": 0.7836455718666947,
+    "best_dev": 0.785712863764737,
+    "sts7_last": 0.6927528893686627
+  }
+}

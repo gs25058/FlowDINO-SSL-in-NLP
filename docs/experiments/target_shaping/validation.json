@@ -1,0 +1,11 @@
+{
+  "date": "2026-11-26",
+  "tests": "160 passed (146 existing + 14 in tests/test_target_shaping.py), CPU",
+  "default_path_bit_identical": "DINOObjective without new keys reproduces a saved pre-change reference (3 steps: total, dino, H_pt, KL_pt_ps, H_p_bar_t, center) exactly; dino state_dict keys unchanged ['center']",
+  "cpu_smoke_3_steps_batch8": {
+    "C2_ent0.1": "finite loss; teacher_temp 0.3004 -> 0.3024 rising (H 0.033 < target 0.1); controller state in dino_state_dict",
+    "C1_mask": "finite loss; k_eff 23361 of 30522; target_mask in dino_state_dict",
+    "C2_sinkhorn": "finite loss; queue filling; before the warm-up fix the near-empty queue gave H_pt_norm_eff 0.74, so centered targets are now used until the queue is full"
+  },
+  "pending_gate": "60-step GPU reproduction of both unchanged bases against the original confirm s101 runs (run_target_shaping.py, before any full run)"
+}
