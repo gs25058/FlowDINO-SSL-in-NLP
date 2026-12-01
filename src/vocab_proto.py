@@ -69,14 +69,14 @@ should've now d ll m o re ve y ain aren aren't couldn couldn't didn didn't doesn
 haven haven't isn isn't ma mightn mightn't mustn mustn't needn needn't shan shan't shouldn shouldn't wasn wasn't
 weren weren't won won't wouldn wouldn't
 """.split())
-MASK_CATEGORIES = ("special", "subword", "punct", "stopword")
+MASK_CATEGORIES = ("special", "subword", "punct", "stopword", "number")
 
 
 def prototype_mask(tokenizer, categories):
     """Allowed word prototypes (True) after removing the named token categories.
 
     special: tokenizer special tokens and [unused*]; subword: "##" pieces;
-    punct: tokens with no letter or digit; stopword: STOPWORDS.
+    punct: tokens with no letter or digit; stopword: STOPWORDS; number: tokens containing a digit.
     """
     unknown = set(categories) - set(MASK_CATEGORIES)
     if unknown or not categories:
@@ -88,6 +88,7 @@ def prototype_mask(tokenizer, categories):
         "subword": lambda w: w.startswith("##"),
         "punct": lambda w: not any(ch.isalnum() for ch in w),
         "stopword": lambda w: w in STOPWORDS,
+        "number": lambda w: any(ch.isdigit() for ch in w),
     }
     removed = {c: [i for i, w in enumerate(vocab) if tests[c](w)] for c in categories}
     allowed = torch.ones(len(vocab), dtype=torch.bool)

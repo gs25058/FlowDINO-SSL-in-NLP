@@ -43,17 +43,24 @@ class TeacherEntropyController(nn.Module):
 
 
 @torch.no_grad()
-def sinkhorn_targets(scores, iterations):
+def sinkhorn_targets(scores, iterations, log_column_prior=None):
     """Sinkhorn-Knopp (DINOv2/SwAV): rows are sentences, columns allowed prototypes.
 
-    Alternately give every prototype equal total mass and every row unit mass;
+    Alternately give every prototype its target total mass and every row unit mass;
     returns row-stochastic targets. ``scores`` are logits already divided by τ.
-    Log-domain, so sharp word logits never underflow a prototype column to zero.
+    Column targets are uniform (1/K) unless ``log_column_prior`` (log-probabilities over
+    the columns, summing to 1) is given. Log-domain, so sharp word logits never underflow
+    a prototype column to zero.
     """
     n, k = scores.shape
     log_q = scores.double() - torch.logsumexp(scores.double().flatten(), dim=0)
+    if log_column_prior is not None:
+        log_c = log_column_prior.double().reshape(1, k)
     for _ in range(iterations):
-        log_q = log_q - torch.logsumexp(log_q, dim=0, keepdim=True) - math.log(k)
+        if log_column_prior is None:
+            log_q = log_q - torch.logsumexp(log_q, dim=0, keepdim=True) - math.log(k)
+        else:
+            log_q = log_q - torch.logsumexp(log_q, dim=0, keepdim=True) + log_c
         log_q = log_q - torch.logsumexp(log_q, dim=1, keepdim=True) - math.log(n)
     return torch.exp(log_q + math.log(n)).to(scores.dtype)
 
@@ -68,23 +75,46 @@ class DINOLoss(nn.Module):
     - ``set_target_mask``: prototypes outside the mask get zero target probability.
     - ``entropy_controller``: the teacher temperature follows a target entropy.
     - ``sinkhorn``: Sinkhorn-Knopp targets over [queue; batch] replace centering.
+    - ``set_column_prior``: Sinkhorn column masses ∝ count^α instead of uniform.
+    - ``hub_window``: logs how concentrated the recent target top-1 words are.
     """
 
     def __init__(self, logit_dim, center_momentum, entropy_controller=None,
-                 sinkhorn_iterations=0, sinkhorn_queue=0):
+                 sinkhorn_iterations=0, sinkhorn_queue=0, hub_window=0):
         super().__init__()
         self.center_momentum = center_momentum
         self.register_buffer("center", torch.zeros(logit_dim))
-        # A None buffer is absent from state_dict until a mask is set.
+        # None buffers are absent from state_dict until a mask or prior is set.
         self.register_buffer("target_mask", None)
+        self.register_buffer("column_log_weight", None)
         self.entropy_controller = entropy_controller
         self.sinkhorn_iterations = int(sinkhorn_iterations)
-        if self.sinkhorn_iterations < 0 or sinkhorn_queue < 0:
-            raise ValueError("Sinkhorn iterations and queue size must be nonnegative")
+        if self.sinkhorn_iterations < 0 or sinkhorn_queue < 0 or hub_window < 0:
+            raise ValueError("Sinkhorn iterations, queue size and hub window must be nonnegative")
         if self.sinkhorn_iterations:
             # Stale teacher logits, not checkpointed (size × K floats).
             self.register_buffer("queue", torch.zeros(int(sinkhorn_queue), logit_dim), persistent=False)
             self.queue_filled = 0
+        self.hub_window = int(hub_window)
+        if self.hub_window:
+            # Ring buffer of recent target top-1 prototype ids (−1 = empty); diagnostics only.
+            self.register_buffer("hub_ids", torch.full((self.hub_window,), -1, dtype=torch.long), persistent=False)
+            self.hub_position = 0
+
+    def set_column_prior(self, counts, alpha):
+        """Sinkhorn column masses ∝ (count + 1)^α over allowed prototypes (α = 0 is uniform)."""
+        if not self.sinkhorn_iterations:
+            raise ValueError("a column prior needs Sinkhorn targets")
+        counts = torch.as_tensor(counts, dtype=torch.float64, device=self.center.device)
+        if counts.shape != self.center.shape or (counts < 0).any() or not 0.0 <= alpha <= 1.0:
+            raise ValueError("column prior needs one nonnegative count per prototype and α in [0, 1]")
+        self.column_log_weight = alpha * torch.log(counts + 1.0)
+
+    def _log_column_prior(self, columns):
+        if self.column_log_weight is None:
+            return None
+        weight = self.column_log_weight[columns]
+        return weight - torch.logsumexp(weight, dim=0)
 
     @property
     def k_eff(self):
@@ -113,7 +143,8 @@ class DINOLoss(nn.Module):
         # The newest rows sit at the end of the FIFO queue.
         stale = self.queue[self.queue.shape[0] - self.queue_filled:]
         stacked = torch.cat([stale, teacher_logits], dim=0)
-        q = sinkhorn_targets(stacked[:, columns] / teacher_temp, self.sinkhorn_iterations)[-len(teacher_logits):]
+        q = sinkhorn_targets(stacked[:, columns] / teacher_temp, self.sinkhorn_iterations,
+                             self._log_column_prior(columns))[-len(teacher_logits):]
         p_t = torch.zeros_like(teacher_logits)
         p_t[:, columns] = q
         return p_t
@@ -126,6 +157,22 @@ class DINOLoss(nn.Module):
         rows = teacher_logits[-size:]
         self.queue.copy_(torch.cat([self.queue[len(rows):], rows], dim=0))
         self.queue_filled = min(size, self.queue_filled + len(rows))
+
+    @torch.no_grad()
+    def _record_hubs(self, p_t):
+        ids = p_t.argmax(dim=-1)[-self.hub_window:]
+        slots = (self.hub_position + torch.arange(len(ids), device=ids.device)) % self.hub_window
+        self.hub_ids[slots] = ids
+        self.hub_position = (self.hub_position + len(ids)) % self.hub_window
+
+    @torch.no_grad()
+    def hub_scalars(self, top=20):
+        """Share of the recent target top-1 words taken by the `top` most frequent ones."""
+        ids = self.hub_ids[self.hub_ids >= 0]
+        counts = torch.bincount(ids, minlength=self.center.numel())
+        return {"hub_top20_share": counts.topk(min(top, len(counts))).values.sum() / max(len(ids), 1),
+                "hub_distinct_top1": (counts > 0).sum().float(),
+                "hub_window_filled": torch.tensor(float(len(ids)))}
 
     def forward(
         self,
@@ -166,6 +213,8 @@ class DINOLoss(nn.Module):
                     self._push(teacher_logits.detach())
                 if self.entropy_controller is not None:
                     self.entropy_controller.update(h_pt / math.log(self.k_eff))
+                if self.hub_window:
+                    self._record_hubs(p_t)
         diagnostics = {
             "H_pt": h_pt.detach(),
             "KL_pt_ps": loss.detach() - h_pt.detach(),
@@ -177,6 +226,8 @@ class DINOLoss(nn.Module):
             diagnostics["teacher_entropy_ema_norm"] = self.entropy_controller.entropy_ema.float()
         if self.sinkhorn_iterations:
             diagnostics["sinkhorn_active"] = torch.tensor(float(used_sinkhorn))
+        if self.hub_window:
+            diagnostics.update(self.hub_scalars())
         if view_weights is not None:
             diagnostics.update({f"L_DINO_view_{i+1}": value.detach() for i, value in enumerate(ce)})
         return loss, diagnostics
@@ -302,9 +353,11 @@ class DINOObjective(nn.Module):
                 cfg.get("teacher_temp_min", 0.01),
                 cfg.get("teacher_temp_max", 10.0),
             )
+        if "sinkhorn_prior_alpha" in cfg and not cfg.get("sinkhorn_iterations", 0):
+            raise ValueError("sinkhorn_prior_alpha needs sinkhorn_iterations")
         self.dino = DINOLoss(
             logit_dim, cfg["center_momentum"], controller,
-            cfg.get("sinkhorn_iterations", 0), cfg.get("sinkhorn_queue", 0),
+            cfg.get("sinkhorn_iterations", 0), cfg.get("sinkhorn_queue", 0), cfg.get("hub_window", 0),
         )
         self.covariance_space = cfg.get("cov_iso_space", "embedding")
         if self.covariance_space not in ("embedding", "bottleneck"):

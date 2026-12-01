@@ -140,3 +140,61 @@ def test_prototype_mask_categories_on_bert_vocab():
     assert info["total"] == 30522 and info["allowed"] == int(allowed.sum())
     with pytest.raises(ValueError):
         prototype_mask(tok, ["nouns"])
+
+
+def test_column_prior_alpha_zero_matches_uniform_and_prior_sets_column_mass():
+    torch.manual_seed(4)
+    scores = torch.randn(80, 10) * 2
+    uniform = sinkhorn_targets(scores, 30)
+    zeros = torch.zeros(10, dtype=torch.float64)
+    assert torch.allclose(sinkhorn_targets(scores, 30, zeros - torch.logsumexp(zeros, 0)), uniform, atol=1e-6)
+    prior = torch.tensor([8.0, 4, 2, 1, 1, 1, 1, 1, 0.5, 0.5], dtype=torch.float64)
+    log_prior = torch.log(prior / prior.sum())
+    q = sinkhorn_targets(scores, 200, log_prior)
+    assert torch.allclose(q.sum(-1), torch.ones(80), atol=1e-5)
+    assert torch.allclose(q.sum(0).double() / 80, prior / prior.sum(), atol=2e-3)
+
+
+def test_set_column_prior_uses_counts_to_the_alpha_over_allowed_columns():
+    dino = DINOLoss(5, 0.9, sinkhorn_iterations=3, sinkhorn_queue=4)
+    dino.set_target_mask(torch.tensor([True, True, False, True, True]))
+    dino.set_column_prior(torch.tensor([99.0, 3.0, 1e6, 0.0, 15.0]), 0.5)
+    log_c = dino._log_column_prior(dino.target_mask)
+    expected = torch.tensor([10.0, 2.0, 1.0, 4.0], dtype=torch.float64)
+    assert torch.allclose(log_c.exp(), expected / expected.sum())
+    with pytest.raises(ValueError):
+        DINOLoss(5, 0.9).set_column_prior(torch.ones(5), 0.5)  # no Sinkhorn
+    with pytest.raises(ValueError):
+        dino.set_column_prior(torch.ones(5), 1.5)
+    with pytest.raises(ValueError):
+        DINOObjective({**BASE, "sinkhorn_prior_alpha": 0.5}, 8, 40)
+
+
+def test_hub_window_is_a_ring_buffer_of_target_top1():
+    dino = DINOLoss(6, 0.9, hub_window=4)
+    for word in (0, 0, 1, 2, 3, 3):
+        t = torch.zeros(1, 6)
+        t[0, word] = 20.0
+        _, diag = dino(t, [torch.zeros(1, 6)], 1.0, 1.0)
+    assert sorted(dino.hub_ids.tolist()) == [1, 2, 3, 3]  # the two oldest (0, 0) were overwritten
+    assert diag["hub_window_filled"].item() == 4 and diag["hub_distinct_top1"].item() == 3
+    assert diag["hub_top20_share"].item() == pytest.approx(1.0)
+    assert "hub_ids" not in dino.state_dict()
+
+
+def test_hub_window_does_not_change_the_plain_target():
+    torch.manual_seed(5)
+    t, s = torch.randn(4, 40), [torch.randn(4, 40)]
+    plain, _ = DINOLoss(40, 0.9)(t, s, 0.3, 1.0)
+    logged, diag = DINOLoss(40, 0.9, hub_window=16)(t, s, 0.3, 1.0)
+    assert torch.equal(plain, logged) and "hub_top20_share" in diag
+
+
+def test_number_mask_category():
+    from transformers import AutoTokenizer
+    from src.vocab_proto import prototype_mask
+
+    tok = AutoTokenizer.from_pretrained("bert-base-uncased")
+    allowed, _ = prototype_mask(tok, ["number"])
+    ids = tok.convert_tokens_to_ids(["2010", "1st", "dog", "##ing"])
+    assert [bool(allowed[i]) for i in ids] == [False, False, True, True]

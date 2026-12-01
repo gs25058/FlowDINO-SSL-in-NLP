@@ -240,6 +240,10 @@ class Trainer:
             self.objective.dino.set_target_mask(allowed)
             (self.run_dir / "prototype_mask.json").write_text(json.dumps(info, indent=2) + "\n")
             logger.info(f"teacher prototype mask: {info}")
+        if "sinkhorn_prior_alpha" in loss:
+            # Corpus token counts (one per prototype), precomputed once per campaign.
+            counts = torch.load(loss["sinkhorn_prior_counts_path"], map_location="cpu", weights_only=True)
+            self.objective.dino.set_column_prior(counts, float(loss["sinkhorn_prior_alpha"]))
         if self.objective.dino.entropy_controller is not None and "intervention" in cfg:
             raise ValueError("the teacher entropy controller cannot be combined with interventions")
         groups = build_param_groups(
