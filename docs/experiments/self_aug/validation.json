@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-02",
+  "tests": "178 passed (9 in tests/test_sra.py: settings, eligibility incl. WordPiece heads, n_rep/n_cand, exact change rate, valid fills, recoverable < surprising surprisal, global RNG untouched, flow-noise student_tokens keeps draws)",
+  "default_path": "FlowNoiseAug without student_tokens computes exactly as before; every SRA hook is gated on sra.enabled",
+  "pending": "Phase 0 GPU gate (300 steps, SRA disabled, vs confirm C1 t30 s101) and step-0 probe"
+}

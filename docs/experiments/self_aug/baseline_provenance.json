@@ -1,0 +1,75 @@
+{
+  "source": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117",
+  "arm": "A0 = C1 t30 confirm (flow noise only), seeds 101-103",
+  "runs": {
+    "101": {
+      "last": {
+        "run": "vproto_late_schedule_20261117_confirm_C1_t30_s101",
+        "avg_7task_raw": 0.6876557201028256,
+        "loop_step": 3999,
+        "postprocessed": {
+          "center": 0.68642493921962,
+          "center_pc1": 0.6862263074637692,
+          "center_pc2": 0.6864579836532708
+        }
+      },
+      "best": {
+        "run": "vproto_late_schedule_20261117_confirm_C1_t30_s101",
+        "avg_7task_raw": 0.6876557201028256,
+        "loop_step": 3999,
+        "postprocessed": {
+          "center": 0.68642493921962,
+          "center_pc1": 0.6862263074637692,
+          "center_pc2": 0.6864579836532708
+        }
+      },
+      "late_dev": 0.7828754169269079
+    },
+    "102": {
+      "last": {
+        "run": "vproto_late_schedule_20261117_confirm_C1_t30_s102",
+        "avg_7task_raw": 0.6926082217158316,
+        "loop_step": 3999,
+        "postprocessed": {
+          "center": 0.6910563482249561,
+          "center_pc1": 0.6913552938442891,
+          "center_pc2": 0.6913649865002582
+        }
+      },
+      "best": {
+        "run": "vproto_late_schedule_20261117_confirm_C1_t30_s102",
+        "avg_7task_raw": 0.6963873634023755,
+        "loop_step": 2250,
+        "postprocessed": {
+          "center": 0.6938318664433496,
+          "center_pc1": 0.6938846509463558,
+          "center_pc2": 0.6929682582698378
+        }
+      },
+      "late_dev": 0.7794819219829646
+    },
+    "103": {
+      "last": {
+        "run": "vproto_late_schedule_20261117_confirm_C1_t30_s103",
+        "avg_7task_raw": 0.6930316339296745,
+        "loop_step": 3999,
+        "postprocessed": {
+          "center": 0.6916533105054021,
+          "center_pc1": 0.6920081883913255,
+          "center_pc2": 0.6924368333637102
+        }
+      },
+      "best": {
+        "run": "vproto_late_schedule_20261117_confirm_C1_t30_s103",
+        "avg_7task_raw": 0.6968251114166223,
+        "loop_step": 2500,
+        "postprocessed": {
+          "center": 0.6955241729890637,
+          "center_pc1": 0.6957307563425353,
+          "center_pc2": 0.6961121988888715
+        }
+      },
+      "late_dev": 0.7875839481535216
+    }
+  }
+}
