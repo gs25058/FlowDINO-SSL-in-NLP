@@ -29,13 +29,17 @@ class FlowNoiseAug:
         progress = min(1.0, max(step, 0) / self.warmup_steps) if self.warmup_steps > 0 else 1.0
         return self.t_start + (self.t_max - self.t_start) * progress
 
-    def __call__(self, token_embeds, special_mask, step) -> NoiseViews:
+    def __call__(self, token_embeds, special_mask, step, student_tokens=None) -> NoiseViews:
+        """``student_tokens`` (optional, one embedding tensor per view) are noised in place of
+        ``token_embeds`` for the student views; the random draws and their order are unchanged."""
         batch, length, dim = token_embeds.shape
         device, dtype = token_embeds.device, token_embeds.dtype
         mu = self.mu.to(device=device, dtype=dtype)
         sigma = self.sigma.to(device=device, dtype=dtype)
         standardized = (token_embeds - mu) / sigma
         students, times = [], []
+        if student_tokens is not None and len(student_tokens) != self.num_student_views:
+            raise ValueError("student_tokens needs one tensor per student view")
         for view_index in range(self.num_student_views):
             lo, hi = self.t_lo, self.t_hi(step)
             if view_index == 0 and self.weak_view is not None:
@@ -46,6 +50,11 @@ class FlowNoiseAug:
             eps = torch.randn(batch, length, dim, device=device, dtype=dtype)
             times.append(t)
             t = t.view(batch, 1, 1)
-            noised = ((1 - t) * standardized + t * eps) * sigma + mu
-            students.append(torch.where(special_mask.unsqueeze(-1), token_embeds, noised))
+            if student_tokens is None:
+                base, clean = standardized, token_embeds
+            else:
+                clean = student_tokens[view_index]
+                base = (clean - mu) / sigma
+            noised = ((1 - t) * base + t * eps) * sigma + mu
+            students.append(torch.where(special_mask.unsqueeze(-1), clean, noised))
         return NoiseViews(token_embeds, students, times)

@@ -247,6 +247,17 @@ class Trainer:
         if ((self.objective.dino.entropy_controller is not None or self.objective.dino.entropy_words is not None)
                 and "intervention" in cfg):
             raise ValueError("entropy-driven teacher temperatures cannot be combined with interventions")
+        self.sra = None
+        if cfg.get("sra", {}).get("enabled", False):
+            if model["head"].get("head_type") != "vocab" or getattr(self, "context_views", None) is not None:
+                raise ValueError("SRA needs the word (vocab) head and the plain view path")
+            from src.sra import SelfRecoverableAug
+            self.sra = SelfRecoverableAug(cfg["sra"], self.tokenizer, device, cfg["seed"])
+            # Fixed diagnostic sentences: D1 (2000), D2 (1000), examples (20).
+            self.sra_sentences = {"d1": self.rank_sentences[:2000], "d2": self.rank_sentences[2000:3000],
+                                  "examples": self.rank_sentences[3000:3020]}
+            self.sra_frozen_logged = False
+            logger.info(f"SRA enabled: {self.sra.cfg}")
         groups = build_param_groups(
             self.student, train["lr"], train["head_lr"], train["weight_decay"]
         )
@@ -292,7 +303,18 @@ class Trainer:
         )
         special = enc["special_tokens_mask"].bool().to(self.device) | ~mask.bool()
         token_embeds = self.student.get_input_embeddings()(ids)
-        views = self.augment(token_embeds, special, step)
+        if getattr(self, "sra", None) is None:
+            views = self.augment(token_embeds, special, step)
+        else:
+            # The selection pass uses its own generators; the flow-noise draws below are unchanged.
+            sra_ids, stats = self.sra.augment(self.teacher.model, ids, mask, special, self.augment.num_student_views)
+            self.sra.last_stats = self.sra.summarize(stats)
+            sra_embeds = [self.student.get_input_embeddings()(view) for view in sra_ids]
+            if self.sra.cfg["with_flow_noise"]:
+                views = self.augment(token_embeds, special, step, student_tokens=sra_embeds)
+            else:
+                views = self.augment(token_embeds, special, step)
+                views.student_embeds = sra_embeds
         if getattr(self, "vocab_diag", None) is not None:
             self.vocab_diag.batch = (ids, special, views.t)
         teacher_embeds = views.teacher_embeds
@@ -419,6 +441,10 @@ class Trainer:
         if "teacher_freeze_frac" in train and step >= int(train["teacher_freeze_frac"] * train["max_steps"]):
             # Late teacher freeze: the EMA stops tracking the student (momentum 1 is exact).
             self.teacher.momentum = 1.0
+            if getattr(self, "sra", None) is not None and not self.sra_frozen_logged:
+                # From here the self augmenter (EMA teacher) is frozen as well.
+                append_record(self.run_dir / "events.jsonl", {"loop_step": step, "event": "teacher_frozen"})
+                self.sra_frozen_logged = True
         if getattr(self, "intervention", None) is not None:
             self.teacher.momentum = self.intervention.teacher_momentum(step, self.teacher.momentum)
         self.teacher.update(self.student)
@@ -440,6 +466,8 @@ class Trainer:
         }
         if getattr(self, "vocab_diag", None) is not None:
             log.update(self.vocab_diag.step_scalars(result))
+        if getattr(self, "sra", None) is not None:
+            log.update(self.sra.last_stats)
         append_record(
             self.run_dir / "components.jsonl",
             {"loop_step": step, "optimizer_steps": step + 1, **log},
@@ -447,6 +475,7 @@ class Trainer:
         for key, value in log.items():
             self.writer.add_scalar(f"train/{key}", value, step)
         self.logger.info(f"[step {step}] " + " ".join(f"{k}={v:.6g}" for k, v in log.items()))
+        return log
 
     def evaluate(self, step):
         spaces = EVAL_SPACES if self.student.head.expand is not None else ("embedding", "bottleneck")
@@ -486,6 +515,17 @@ class Trainer:
             )
         if getattr(self, "vocab_diag", None) is not None:
             log.update(self.vocab_diag.eval_scalars(step))
+        if getattr(self, "sra", None) is not None:
+            # D1: augmenter MLM top-1 accuracy; D2: semantic shift of the augmentation (D3 = KL_pt_ps in components).
+            teacher = self.teacher.model
+            log["sra_d1_mlm_acc"] = self.sra.mlm_accuracy(teacher, self.sra_sentences["d1"])
+            log.update(self.sra.semantic_shift(teacher, self.sra_sentences["d2"]))
+            last = step == self.cfg["train"]["max_steps"] - 1
+            if step in (0, 1000, 2000, 3000) or last:
+                label = self.cfg["train"]["max_steps"] if last else step
+                (self.run_dir / f"examples_step{label}.md").write_text(
+                    f"# SRA examples at step {label} ({self.sra.cfg['augmenter']} augmenter)\n\n"
+                    + self.sra.examples(teacher, self.sra_sentences["examples"]))
         for key, value in log.items():
             self.writer.add_scalar(f"eval/{key}", value, step)
         self.logger.info(f"[step {step}] EVAL " + " ".join(f"{k}={v:.6g}" for k, v in log.items()))
@@ -564,7 +604,18 @@ class Trainer:
             gradients = self.optimize(result, step)
             logging_step = step % evaluation["log_every_steps"] == 0 or step == steps - 1
             if logging_step:
-                self.log_step(result, gradients, step)
+                log = self.log_step(result, gradients, step)
+                early = getattr(self, "sra", None) is not None and self.cfg["sra"].get("early_stop")
+                if early and step <= early["until_step"] and (
+                    log["H_pt"] / math.log(self.cfg["model"]["head"]["logit_dim"]) >= early["h_norm_max"]
+                    or log["batch_KL"] < early["batch_kl_min"]
+                ):
+                    # Collapse guard (Phase 1): record, evaluate once, and stop this run.
+                    append_record(self.run_dir / "events.jsonl", {"loop_step": step, "event": "early_stop", **{
+                        k: log[k] for k in ("H_pt", "batch_KL")}})
+                    sts = self.evaluate(step)
+                    self.sra_early_stopped = step
+                    break
             if step % evaluation["every_steps"] == 0 or step == steps - 1:
                 sts = self.evaluate(step)
             if step in self.gradient_steps and not logging_step:
@@ -591,8 +642,10 @@ class Trainer:
         (self.run_dir / "completion.json").write_text(
             json.dumps(
                 {
-                    "status": "smoke_complete" if steps < train["max_steps"] else "complete",
-                    "completed_steps": steps,
+                    "status": ("early_stopped" if getattr(self, "sra_early_stopped", None) is not None
+                               else "smoke_complete" if steps < train["max_steps"] else "complete"),
+                    "completed_steps": (self.sra_early_stopped + 1 if getattr(self, "sra_early_stopped", None) is not None
+                                        else steps),
                     "best_sts": self.best_sts,
                     "best_loop_step": self.best_step,
                     "last_sts": sts,
