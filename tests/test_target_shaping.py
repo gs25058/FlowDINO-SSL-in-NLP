@@ -198,3 +198,45 @@ def test_number_mask_category():
     allowed, _ = prototype_mask(tok, ["number"])
     ids = tok.convert_tokens_to_ids(["2010", "1st", "dog", "##ing"])
     assert [bool(allowed[i]) for i in ids] == [False, False, True, True]
+
+
+def test_entropy_words_bisection_hits_the_target_entropy():
+    from src.loss import EntropyWordsTemperature
+
+    torch.manual_seed(6)
+    scores = torch.randn(32, 3000) * 6
+    for words in (2.0, 4.0, 16.0):
+        solver = EntropyWordsTemperature(words, 0.01, 100.0, beta=0.0, iterations=40)
+        tau = solver(scores)
+        log_p = F.log_softmax(scores / tau, dim=-1)
+        entropy = -(log_p.exp() * log_p).sum(-1).mean().item()
+        assert entropy == pytest.approx(math.log(words), abs=1e-3)
+
+
+def test_entropy_words_respects_mask_clamp_and_smoothing():
+    from src.loss import EntropyWordsTemperature
+
+    torch.manual_seed(7)
+    scores = torch.randn(8, 50) * 5
+    scores[:, 40:] = float("-inf")  # masked prototypes must not count
+    solver = EntropyWordsTemperature(4.0, 0.01, 100.0, beta=0.0, iterations=40)
+    log_p = F.log_softmax(scores / solver(scores), dim=-1)
+    assert torch.isfinite(log_p[:, :40]).all()
+    entropy = -(log_p.exp() * log_p.nan_to_num(neginf=0.0)).sum(-1).mean().item()
+    assert entropy == pytest.approx(math.log(4.0), abs=1e-3)
+    capped = EntropyWordsTemperature(40.0, 0.01, 0.2, beta=0.0)  # unreachable at τ ≤ 0.2
+    assert capped(torch.randn(8, 50) * 5) <= 0.2 + 1e-9
+    smooth = EntropyWordsTemperature(4.0, 0.01, 100.0, beta=0.5, iterations=40)
+    first = smooth(scores)
+    second = smooth(scores * 3)  # sharper scores need a hotter τ; EMA moves halfway in log space
+    raw = math.exp(EntropyWordsTemperature(4.0, 0.01, 100.0, beta=0.0, iterations=40).solve(scores * 3))
+    assert second == pytest.approx(math.sqrt(first * raw), rel=1e-6)
+
+
+def test_entropy_words_config_guards_and_state():
+    obj = DINOObjective({**BASE, "teacher_entropy_words": 4.0}, 8, 40)
+    assert "entropy_words.log_temp" in obj.dino.state_dict()
+    for extra in ({"teacher_temp_late_ratio": 0.9}, {"teacher_entropy_target": 0.2}, {"sinkhorn_iterations": 3}):
+        with pytest.raises(ValueError):
+            DINOObjective({**BASE, "teacher_entropy_words": 4.0, **extra}, 8, 40)
+    assert DINOObjective(BASE, 8, 40).dino.entropy_words is None

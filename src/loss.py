@@ -42,6 +42,48 @@ class TeacherEntropyController(nn.Module):
         self.log_temp.add_(self.lr * (self.target - self.entropy_ema)).clamp_(self.log_min, self.log_max)
 
 
+class EntropyWordsTemperature(nn.Module):
+    """Teacher temperature whose targets spread over about W* words: batch-mean H = ln W*.
+
+    Each step solves H̄(τ) = ln W* for the centered (and masked) teacher scores by log-domain
+    bisection on [τ_min, τ_max]; the entropy is increasing in τ. The used τ is a log-domain EMA
+    of the solutions. τ_max defaults to the student temperature so the teacher never gets softer
+    than the student. No RNG is consumed.
+    """
+
+    def __init__(self, words, min_temp, max_temp, beta=0.9, iterations=8):
+        super().__init__()
+        if not words > 1.0 or not 0.0 < min_temp < max_temp or not 0.0 <= beta < 1.0 or iterations < 1:
+            raise ValueError("invalid entropy-words temperature settings")
+        self.target = math.log(words)
+        self.log_min, self.log_max = math.log(min_temp), math.log(max_temp)
+        self.beta, self.iterations = float(beta), int(iterations)
+        self.register_buffer("log_temp", torch.tensor(float("nan"), dtype=torch.float64))
+
+    @torch.no_grad()
+    def solve(self, scores):
+        """Bisection τ (float) for already centered/masked scores (masked entries are −inf)."""
+        lo, hi = self.log_min, self.log_max
+        for _ in range(self.iterations):
+            mid = (lo + hi) / 2
+            log_p = F.log_softmax(scores / math.exp(mid), dim=-1)
+            entropy = -(log_p.exp() * log_p.nan_to_num(neginf=0.0)).sum(dim=-1).mean()
+            if entropy < self.target:
+                lo = mid  # too sharp → hotter
+            else:
+                hi = mid
+        return (lo + hi) / 2
+
+    @torch.no_grad()
+    def __call__(self, scores):
+        solved = self.solve(scores)
+        if torch.isnan(self.log_temp):
+            self.log_temp.fill_(solved)
+        else:
+            self.log_temp.mul_(self.beta).add_(solved * (1 - self.beta))
+        return math.exp(self.log_temp.item())
+
+
 @torch.no_grad()
 def sinkhorn_targets(scores, iterations, log_column_prior=None):
     """Sinkhorn-Knopp (DINOv2/SwAV): rows are sentences, columns allowed prototypes.
@@ -80,9 +122,11 @@ class DINOLoss(nn.Module):
     """
 
     def __init__(self, logit_dim, center_momentum, entropy_controller=None,
-                 sinkhorn_iterations=0, sinkhorn_queue=0, hub_window=0):
+                 sinkhorn_iterations=0, sinkhorn_queue=0, hub_window=0, entropy_words=None):
         super().__init__()
         self.center_momentum = center_momentum
+        # Per-step bisection temperature (EntropyWordsTemperature); the trainer calls it.
+        self.entropy_words = entropy_words
         self.register_buffer("center", torch.zeros(logit_dim))
         # None buffers are absent from state_dict until a mask or prior is set.
         self.register_buffer("target_mask", None)
@@ -159,6 +203,14 @@ class DINOLoss(nn.Module):
         self.queue_filled = min(size, self.queue_filled + len(rows))
 
     @torch.no_grad()
+    def target_scores(self, teacher_logits):
+        """Centered teacher scores with masked prototypes at −inf (the softmax target's input × τ)."""
+        scores = teacher_logits.detach() - self.center
+        if self.target_mask is not None:
+            scores = scores.masked_fill(~self.target_mask, float("-inf"))
+        return scores
+
+    @torch.no_grad()
     def _record_hubs(self, p_t):
         ids = p_t.argmax(dim=-1)[-self.hub_window:]
         slots = (self.hub_position + torch.arange(len(ids), device=ids.device)) % self.hub_window
@@ -224,6 +276,8 @@ class DINOLoss(nn.Module):
             diagnostics["H_pt_norm_eff"] = h_pt.detach() / math.log(self.k_eff)
         if self.entropy_controller is not None:
             diagnostics["teacher_entropy_ema_norm"] = self.entropy_controller.entropy_ema.float()
+        if self.entropy_words is not None:
+            diagnostics["effective_words"] = h_pt.detach().exp()
         if self.sinkhorn_iterations:
             diagnostics["sinkhorn_active"] = torch.tensor(float(used_sinkhorn))
         if self.hub_window:
@@ -355,9 +409,22 @@ class DINOObjective(nn.Module):
             )
         if "sinkhorn_prior_alpha" in cfg and not cfg.get("sinkhorn_iterations", 0):
             raise ValueError("sinkhorn_prior_alpha needs sinkhorn_iterations")
+        words = None
+        if "teacher_entropy_words" in cfg:
+            # The solved temperature owns τ_t: no ramp, late schedule, feedback controller or Sinkhorn.
+            if ("teacher_temp_late_ratio" in cfg or controller is not None
+                    or cfg.get("sinkhorn_iterations", 0)):
+                raise ValueError("teacher_entropy_words excludes other teacher-temperature mechanisms")
+            words = EntropyWordsTemperature(
+                cfg["teacher_entropy_words"],
+                cfg.get("teacher_temp_min", 0.01),
+                cfg.get("teacher_temp_max", cfg["student_temp"]),
+                cfg.get("teacher_entropy_beta", 0.9),
+            )
         self.dino = DINOLoss(
             logit_dim, cfg["center_momentum"], controller,
             cfg.get("sinkhorn_iterations", 0), cfg.get("sinkhorn_queue", 0), cfg.get("hub_window", 0),
+            words,
         )
         self.covariance_space = cfg.get("cov_iso_space", "embedding")
         if self.covariance_space not in ("embedding", "bottleneck"):

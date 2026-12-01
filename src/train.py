@@ -244,8 +244,9 @@ class Trainer:
             # Corpus token counts (one per prototype), precomputed once per campaign.
             counts = torch.load(loss["sinkhorn_prior_counts_path"], map_location="cpu", weights_only=True)
             self.objective.dino.set_column_prior(counts, float(loss["sinkhorn_prior_alpha"]))
-        if self.objective.dino.entropy_controller is not None and "intervention" in cfg:
-            raise ValueError("the teacher entropy controller cannot be combined with interventions")
+        if ((self.objective.dino.entropy_controller is not None or self.objective.dino.entropy_words is not None)
+                and "intervention" in cfg):
+            raise ValueError("entropy-driven teacher temperatures cannot be combined with interventions")
         groups = build_param_groups(
             self.student, train["lr"], train["head_lr"], train["weight_decay"]
         )
@@ -336,6 +337,13 @@ class Trainer:
             temperature = late_teacher_temp(step, temperature, loss_cfg, self.cfg["train"]["max_steps"])
         if getattr(self, "intervention", None) is not None:
             temperature = self.intervention.teacher_temp(step, temperature, loss_cfg)
+        words = self.objective.dino.entropy_words
+        if words is not None:
+            # Fixed warmup temperature first (near-random early scores), then the solved τ.
+            if step < loss_cfg.get("teacher_entropy_warmup_steps", 50):
+                temperature = loss_cfg["warmup_teacher_temp"]
+            else:
+                temperature = words(self.objective.dino.target_scores(views.teacher.logits))
         losses = self.objective(
             views.teacher.logits,
             views.student_embeddings,
