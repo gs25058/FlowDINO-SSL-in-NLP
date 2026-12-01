@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-02",
+  "tests": "169 passed (3 entropy-words tests: bisection hits ln W* within 1e-3 for W 2/4/16; masked prototypes excluded; τ ≤ τ_max; log-EMA smoothing; config guards and checkpointed state)",
+  "default_path_bit_identical": "DINOObjective without new keys reproduces the saved pre-change reference exactly; dino state_dict keys ['center']",
+  "gpu_guard": "relaxed rule ported from exp/context-asymmetric-distillation (admit beyond 2 only while >= 4 GPUs are idle); 9 guard tests pass",
+  "pending_gate": "60-step GPU reproduction of the unchanged C2 seed-101 base before full runs"
+}

@@ -1,0 +1,102 @@
+{
+  "source_campaign": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/sinkhorn_prior_20261201",
+  "source_commit": "e2f5904",
+  "runs": {
+    "C2_base_s101": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C2_base_s101",
+      "late_dev": 0.7836455718666947,
+      "best_dev": 0.785712863764737,
+      "sts7_last": 0.6927528893686627,
+      "late_batch_KL": 15.1384326538237,
+      "late_hub_top20_share": 0.05257483756188119
+    },
+    "C1_base_s101": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C1_base_s101",
+      "late_dev": 0.7828754169269079,
+      "best_dev": 0.7830951987799989,
+      "sts7_last": 0.6876557201028256,
+      "late_batch_KL": 11.556663324337194,
+      "late_hub_top20_share": 0.04720374381188119
+    },
+    "C2_mask_s101": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C2_mask_s101",
+      "late_dev": 0.7855648292060076,
+      "best_dev": 0.7872090653150831,
+      "sts7_last": 0.6952959770902097,
+      "late_batch_KL": 15.121521845902548,
+      "late_hub_top20_share": 0.050346147896039604
+    },
+    "C1_base_s102": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C1_base_s102",
+      "late_dev": 0.7794819219829646,
+      "best_dev": 0.7832315131260226,
+      "sts7_last": 0.6926082217158316,
+      "late_batch_KL": 11.541982329717957,
+      "late_hub_top20_share": 0.047546991027227724
+    },
+    "C2_base_s102": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C2_base_s102",
+      "late_dev": 0.7787425282818989,
+      "best_dev": 0.7830035378450219,
+      "sts7_last": 0.6937038008597664,
+      "late_batch_KL": 15.046985409047345,
+      "late_hub_top20_share": 0.05299543626237624
+    },
+    "C1_mask_s101": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C1_mask_s101",
+      "late_dev": 0.7817484831012014,
+      "best_dev": 0.7848155339411146,
+      "sts7_last": 0.6925594240800441,
+      "late_batch_KL": 11.607711168799069,
+      "late_hub_top20_share": 0.04762917698019802
+    },
+    "C1_mask_s102": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C1_mask_s102",
+      "late_dev": 0.7827028542786906,
+      "best_dev": 0.7898679762080925,
+      "sts7_last": 0.6943751870245264,
+      "late_batch_KL": 11.668071916787932,
+      "late_hub_top20_share": 0.04662360767326733
+    },
+    "C2_mask_s102": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C2_mask_s102",
+      "late_dev": 0.7817262218710735,
+      "best_dev": 0.7883814224280075,
+      "sts7_last": 0.7011341877395326,
+      "late_batch_KL": 15.1302381930965,
+      "late_hub_top20_share": 0.05430557704207921
+    },
+    "C1_base_s103": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C1_base_s103",
+      "late_dev": 0.7875839481535216,
+      "best_dev": 0.7891769257483202,
+      "sts7_last": 0.6930316339296745,
+      "late_batch_KL": 11.573731970078875,
+      "late_hub_top20_share": 0.0504283338490099
+    },
+    "C2_base_s103": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C2_base_s103",
+      "late_dev": 0.7711602571309512,
+      "best_dev": 0.7818688803463572,
+      "sts7_last": 0.6929665629960825,
+      "late_batch_KL": 15.208966330726549,
+      "late_hub_top20_share": 0.05405418471534654
+    },
+    "C1_mask_s103": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C1_mask_s103",
+      "late_dev": 0.787637227380559,
+      "best_dev": 0.7910026212511334,
+      "sts7_last": 0.6937363671143393,
+      "late_batch_KL": 11.695747233853481,
+      "late_hub_top20_share": 0.04904084158415842
+    },
+    "C2_mask_s103": {
+      "run_name": "vproto_sinkhorn_prior_20261201_sk_C2_mask_s103",
+      "late_dev": 0.7776728674238886,
+      "best_dev": 0.7854233221150486,
+      "sts7_last": 0.6985765573973509,
+      "late_batch_KL": 15.184001138894866,
+      "late_hub_top20_share": 0.05323232518564357
+    }
+  }
+}

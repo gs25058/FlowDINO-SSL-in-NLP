@@ -1,0 +1,8 @@
+{
+  "date": "2026-12-02",
+  "code": "no source change since commit e2f5904 (sinkhorn_prior campaign); the condition is a config value (teacher_prototype_mask = [subword])",
+  "tests": "165 passed at e2f5904; tests/test_target_shaping.py covers mask categories including subword",
+  "mask": "subword removes 5,828 of 30,522 prototypes (24,694 allowed)",
+  "dry_run": "config differs from the confirm config only by loss.hub_window and loss.teacher_prototype_mask",
+  "pending_gate": "60-step GPU reproduction of both seed-101 bases before full runs"
+}
