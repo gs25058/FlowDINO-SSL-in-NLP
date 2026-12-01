@@ -22,6 +22,8 @@ BLOCKED_OWNERS = {"gs25009", "gs25049"}
 # user explicitly lifts the limit for a run; the per-GPU rules below (blocked owners, one process
 # per GPU, idle-only) are never relaxed.
 MAX_PROCESSES = int(os.environ.get("FLOWDINO_GPU_MAX_PROCESSES", "2"))
+# Beyond MAX_PROCESSES, admit only while this many GPUs (target included) are idle (GPU_POLICY.md).
+RELAXED_IDLE_GPUS = 4
 
 
 def snapshot():
@@ -62,8 +64,16 @@ def admission_reason(gpu, gpus, processes, reservations, owner, min_free_mib=350
     own = {p["pid"] for p in processes if p["owner"] == owner}
     own_uuids = {p["uuid"] for p in processes if p["owner"] == owner}
     pending = sum(r["uuid"] not in own_uuids for r in reservations)
-    if len(own) + pending >= MAX_PROCESSES:
-        return f"account GPU process limit ({MAX_PROCESSES}), including pending starts"
+    busy = {p["uuid"] for p in processes} | {r["uuid"] for r in reservations}
+    idle = sum(
+        g["uuid"] not in busy and g["free"] >= min_free_mib and g["util"] < max_util
+        for g in gpus.values()
+    )
+    if len(own) + pending >= MAX_PROCESSES and idle < RELAXED_IDLE_GPUS:
+        return (
+            f"account GPU process limit ({MAX_PROCESSES}), including pending starts; "
+            f"more need >= {RELAXED_IDLE_GPUS} idle GPUs (now {idle})"
+        )
     occupants = [p for p in processes if p["uuid"] == selected["uuid"]]
     if any(p["owner"] in BLOCKED_OWNERS for p in occupants):
         return "GPU is used by a blocked owner (gs25009/gs25049)"
