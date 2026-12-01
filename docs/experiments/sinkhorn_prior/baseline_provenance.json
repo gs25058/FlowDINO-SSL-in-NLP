@@ -1,0 +1,62 @@
+{
+  "C1_s101": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C1_t30_s101.yaml",
+    "config_sha256": "75faf5959366bd2316f789b30bfaa4626f9768d9c6084bec620c612920a6a0c8",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C1_t30_s101",
+    "late_dev": 0.7828754169269079,
+    "best_dev": 0.7830951987799989,
+    "sts7_last": 0.6876557201028256,
+    "late_batch_KL": 11.556663324337194,
+    "late_H_pt_norm": 0.2268981372777056
+  },
+  "C1_s102": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C1_t30_s102.yaml",
+    "config_sha256": "acc55d14fcf655cea85ee9f983b92ab3ddb376342b852f936304b2629ba0e56a",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C1_t30_s102",
+    "late_dev": 0.7794819219829646,
+    "best_dev": 0.7832315131260226,
+    "sts7_last": 0.6926082217158316,
+    "late_batch_KL": 11.541982329717957,
+    "late_H_pt_norm": 0.22595381183047342
+  },
+  "C1_s103": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C1_t30_s103.yaml",
+    "config_sha256": "0af312b1798574fd6b34e6fcbb509e53c2d5e769ccf1bb4adc6b0a783333bd70",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C1_t30_s103",
+    "late_dev": 0.7875839481535216,
+    "best_dev": 0.7891769257483202,
+    "sts7_last": 0.6930316339296745,
+    "late_batch_KL": 11.573731970078875,
+    "late_H_pt_norm": 0.22781740714458623
+  },
+  "C2_s101": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C2_t35_s101.yaml",
+    "config_sha256": "c66ca2d8c2c0126033719b8f988d4d90a0f4134beb34ec5a328e242f2becdfa2",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C2_t35_s101",
+    "late_dev": 0.7836455718666947,
+    "best_dev": 0.785712863764737,
+    "sts7_last": 0.6927528893686627,
+    "late_batch_KL": 15.1384326538237,
+    "late_H_pt_norm": 0.03852516539043967
+  },
+  "C2_s102": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C2_t35_s102.yaml",
+    "config_sha256": "9115fa2f9c715986521cb3eff8f13c53aaac16a755ccdbba7b60b1760ca73c3e",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C2_t35_s102",
+    "late_dev": 0.7787425282818989,
+    "best_dev": 0.7830035378450219,
+    "sts7_last": 0.6937038008597664,
+    "late_batch_KL": 15.046985409047345,
+    "late_H_pt_norm": 0.03942889727819046
+  },
+  "C2_s103": {
+    "config": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/configs/confirm_C2_t35_s103.yaml",
+    "config_sha256": "f14ec31b252111be39a77eb2f87388cf3b289f96ad87666cf0a73336f146ed27",
+    "run_log": "/src/gs25058/noise_experiment/noise_experiment/flowdino/results/experiments/late_schedule_20261117/results/logs/vproto_late_schedule_20261117_confirm_C2_t35_s103",
+    "late_dev": 0.7711602571309512,
+    "best_dev": 0.7818688803463572,
+    "sts7_last": 0.6929665629960825,
+    "late_batch_KL": 15.208966330726549,
+    "late_H_pt_norm": 0.039061700960404205
+  }
+}

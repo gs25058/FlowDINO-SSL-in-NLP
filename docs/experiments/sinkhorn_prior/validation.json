@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-01",
+  "tests": "165 passed (19 in tests/test_target_shaping.py), CPU",
+  "default_path_bit_identical": "DINOObjective without new keys reproduces the saved pre-change reference exactly (3 steps, all diagnostics and center)",
+  "previous_sinkhorn_path": "sinkhorn_targets without a column prior uses the unchanged uniform expression; a uniform log prior (alpha 0) matches it within 1e-6",
+  "column_prior": "with 200 iterations the Sinkhorn column masses match a nonuniform prior within 2e-3; set_column_prior normalizes (count+1)^alpha over allowed columns",
+  "hub_window": "ring buffer of target top-1 ids, not checkpointed; adding it leaves the plain target loss bit-identical",
+  "mask": "special 999, subword 5828, punct 367, stopword 150, number 2103 (overlapping); 22358 of 30522 allowed",
+  "cpu_smoke_4_steps_batch8_queue16": {
+    "C2_sk_prior_4096": "centered targets until the queue fills, then Sinkhorn; finite loss; prior and mask in dino_state_dict",
+    "C1_sk_prior_4096_off": "same path; teacher_freeze_frac removed from train config"
+  },
+  "pending_gate": "60-step GPU reproduction of both seed-101 bases, then full-length comparison of all six base reruns"
+}
