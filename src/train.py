@@ -253,9 +253,12 @@ class Trainer:
                 raise ValueError("SRA needs the word (vocab) head and the plain view path")
             from src.sra import SelfRecoverableAug
             self.sra = SelfRecoverableAug(cfg["sra"], self.tokenizer, device, cfg["seed"])
-            # Fixed diagnostic sentences: D1 (2000), D2 (1000), examples (20).
-            self.sra_sentences = {"d1": self.rank_sentences[:2000], "d2": self.rank_sentences[2000:3000],
-                                  "examples": self.rank_sentences[3000:3020]}
+            # Fixed diagnostic sentences: D1 = rank-eval 0–1999; D2 (1000) and examples (20) from a
+            # fixed sample of the corpus (own Random instance; the training RNG is untouched).
+            picks = random.Random(20261202).sample(range(len(self.sentences)), 1020)
+            self.sra_sentences = {"d1": self.rank_sentences[:2000],
+                                  "d2": [self.sentences[i] for i in picks[:1000]],
+                                  "examples": [self.sentences[i] for i in picks[1000:]]}
             self.sra_frozen_logged = False
             logger.info(f"SRA enabled: {self.sra.cfg}")
         groups = build_param_groups(
