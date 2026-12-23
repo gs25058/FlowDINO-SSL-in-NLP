@@ -1,5 +1,7 @@
 # FlowDINO
 
+TensorBoard 실행·표시 지표·완료 실험 보관 및 복구: [로그 관리 안내](docs/tensorboard.md).
+
 현재 실험: [주변 문맥 비대칭 자기증류](docs/experiments/context_distill/README.md).
 
 현재 실험: [약한 학생 뷰 1 + 기존 뷰 2](docs/experiments/weak_student_view/README.md).
